@@ -113,6 +113,7 @@ def _process_and_zip_images(
         Tuple of (zip_full_path, zip_filename).
     """
     from src.steps.romexis.image_handler import (
+        ROMEXIS_ROOT_PATH,
         clear_img_files_in_folder,
         process_images_threaded,
     )
@@ -120,8 +121,31 @@ def _process_and_zip_images(
 
     destination_path = os.path.join(TMP_FOLDER, cpr, "img")
 
+    # The image writer creates this folder as a side effect of saving the
+    # first image, so without this every later step fails on the folder
+    # instead of on the real problem.
+    os.makedirs(destination_path, exist_ok=True)
+
     logger.info("Processing %d images for patient.", len(images_data))
-    process_images_threaded(images_data, destination_path, cpr, person_name, romexis_db)
+    processed, skipped = process_images_threaded(
+        images_data, destination_path, cpr, person_name, romexis_db
+    )
+
+    if processed == 0:
+        sample = ", ".join(skipped[:3])
+        raise FileNotFoundError(
+            f"None of the patient's {len(images_data)} Romexis images could be "
+            f"read from {ROMEXIS_ROOT_PATH}: all {len(skipped)} source files "
+            f"were missing or unreadable. First paths tried: {sample}"
+        )
+
+    if skipped:
+        logger.warning(
+            "Processed %d of %d Romexis images; %d source files were missing.",
+            processed,
+            len(images_data),
+            len(skipped),
+        )
 
     logger.info("Removing .img files from temp folder.")
     clear_img_files_in_folder(folder_path=destination_path)
