@@ -24,6 +24,7 @@ import time
 from mbu_solteqtand_shared_components.database.db_handler import SolteqTandDatabase
 
 from src.core.automation_runner import AutomationRunner
+from src.core.file_access import describe_file_access
 from src.core.patient_context import PatientContext
 from src.core.step_configs import StepConfig
 
@@ -138,8 +139,9 @@ def _copy_documents_to_temp(
         destination = os.path.join(temp_dir, doc["OriginalFilename"])
 
         if not _wait_for_document_file(source):
-            raise FileNotFoundError(
-                f"Document file not found on disk: {source} "
+            reason = describe_file_access(source)
+            raise OSError(
+                f"Document file could not be read ({reason}): {source} "
                 f"(type={doc.get('DocumentType')}, "
                 f"created={doc.get('DocumentCreatedDate')})"
             )
