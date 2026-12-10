@@ -200,5 +200,5 @@ def clear_img_files_in_folder(folder_path: str) -> None:
                 os.remove(file_path)
         # pylint: disable-next = broad-exception-caught
         except Exception as e:
-            print(f"Error removing file {file_path}: {e}")
+            logger.warning(f"Error removing file {file_path}: {e}")
             logger.error("Error removing file %s: %s", file_path, e)

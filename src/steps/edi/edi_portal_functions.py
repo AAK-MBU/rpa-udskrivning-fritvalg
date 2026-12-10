@@ -5,6 +5,7 @@ These functions should be moved to mbu_dev_shared_components/solteqtand/applicat
 """
 
 import ctypes
+import logging
 import time
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,8 @@ import uiautomation as auto
 
 from src.helpers.clean_up import kill_adobe
 from src.helpers.edi_redirects import build_edi_subject
+
+logger = logging.getLogger(__name__)
 
 # Letters the EDI portal binds as Alt shortcuts for "Næste" and "Send".
 NEXT_PAGE_SHORTCUT_LETTER = "n"
@@ -44,20 +47,22 @@ def wait_for_control(
     end_time = time.time() + timeout
     while time.time() < end_time:
         try:
-            print(f"Searching for control: {search_params} at depth {search_depth}")
+            logger.debug(
+                f"Searching for control: {search_params} at depth {search_depth}"
+            )
             control = control_type(searchDepth=search_depth, **search_params)
-            print(f"Control found: {control}")
-            print(f"Control exists: {control.Exists(0, 0)}")
+            logger.debug(f"Control found: {control}")
+            logger.debug(f"Control exists: {control.Exists(0, 0)}")
             if control.Exists(0, 0):
-                print(f"Control found: {search_params}")
+                logger.debug(f"Control found: {search_params}")
                 return control
         except Exception as e:  # pylint: disable=broad-except
-            print(f"Error while searching for control: {e}")
+            logger.warning(f"Error while searching for control: {e}")
 
         time.sleep(retry_interval)
-        print(f"Retrying to find control: {search_params}...")
+        logger.debug(f"Retrying to find control: {search_params}...")
 
-    print(f"Timeout reached while searching for control: {search_params}")
+    logger.warning(f"Timeout reached while searching for control: {search_params}")
     raise TimeoutError(
         f"Control with parameters {search_params} was not found within the {timeout} second timeout."
     )
@@ -86,10 +91,10 @@ def wait_for_control_to_disappear(
             if not control.Exists(0, 0):
                 return True
         except Exception as e:  # pylint: disable=broad-except
-            print(f"Error while searching for control: {e}")
+            logger.warning(f"Error while searching for control: {e}")
 
         time.sleep(0.5)
-        print(f"Retrying to find control: {search_params}...")
+        logger.debug(f"Retrying to find control: {search_params}...")
 
     raise TimeoutError(
         f"Control with parameters {search_params} did not disappear within the timeout period."
@@ -156,7 +161,7 @@ def edi_portal_check_contractor_id(
                     break
         return {"rowCount": row_count, "isPhoneNumberMatch": is_phone_number_match}
     except Exception as e:
-        print(f"Error while checking contractor ID in EDI Portal: {e}")
+        logger.error(f"Error while checking contractor ID in EDI Portal: {e}")
         raise
 
 
@@ -180,7 +185,7 @@ def _focus_edge_window():
     )
 
     if not edge_window.SetActive():
-        print("[DEBUG] SetActive failed on the Edge window, trying SetFocus...")
+        logger.debug("SetActive failed on the Edge window, trying SetFocus...")
         edge_window.SetFocus()
 
     return edge_window
@@ -237,22 +242,24 @@ def _try_send_shortcut(letter: str, wait_before: float = 2.0) -> bool:
               in which case the caller falls back to clicking the button.
     """
     try:
-        print(f"[DEBUG] letting the page settle {wait_before}s before Alt+{letter}...")
+        logger.debug(f"letting the page settle {wait_before}s before Alt+{letter}...")
         time.sleep(wait_before)
 
         focused = auto.GetFocusedControl()
         if focused is not None:
-            print(
-                f"[DEBUG] focus is on {focused.ControlTypeName} "
+            logger.debug(
+                f"focus is on {focused.ControlTypeName} "
                 f"Name={focused.Name!r} ClassName={focused.ClassName!r}"
             )
 
-        print(f"[DEBUG] sending Alt+{letter}...")
+        logger.debug(f"sending Alt+{letter}...")
         _send_alt_shortcut(letter)
 
         return True
     except Exception as e:  # pylint: disable=broad-except
-        print(f"[DEBUG] could not send Alt+{letter} ({e}), falling back to the button.")
+        logger.warning(
+            f"could not send Alt+{letter} ({e}), falling back to the button."
+        )
 
         return False
 
@@ -302,7 +309,7 @@ def _click_next_button_control() -> None:
     """
     edge_window = _focus_edge_window()
 
-    print("[DEBUG] edi_portal_click_next_button: searching for Næste button...")
+    logger.debug("edi_portal_click_next_button: searching for Næste button...")
 
     try:
         next_button = wait_for_control(
@@ -312,8 +319,8 @@ def _click_next_button_control() -> None:
         next_button = None
 
     if not next_button:
-        print(
-            "[DEBUG] edi_portal_click_next_button: Næste not found by name, trying AutomationId..."
+        logger.debug(
+            "edi_portal_click_next_button: Næste not found by name, trying AutomationId..."
         )
         try:
             next_button = wait_for_control(
@@ -328,7 +335,7 @@ def _click_next_button_control() -> None:
     if not next_button:
         raise RuntimeError("Next button not found in EDI Portal")
 
-    print("[DEBUG] edi_portal_click_next_button: clicking button...")
+    logger.debug("edi_portal_click_next_button: clicking button...")
     next_button.Click(simulateMove=False, waitTime=0)
 
 
@@ -355,11 +362,11 @@ def edi_portal_click_next_button(
         ):
             _click_next_button_control()
 
-        print(f"[DEBUG] edi_portal_click_next_button: sleeping {sleep_time}s...")
+        logger.debug(f"edi_portal_click_next_button: sleeping {sleep_time}s...")
         time.sleep(sleep_time)
-        print("[DEBUG] edi_portal_click_next_button: done.")
+        logger.debug("edi_portal_click_next_button: done.")
     except Exception as e:
-        print(f"Error while clicking next button in EDI Portal: {e}")
+        logger.error(f"Error while clicking next button in EDI Portal: {e}")
         raise
 
 
@@ -392,7 +399,7 @@ def edi_portal_lookup_contractor_id(extern_clinic_data: dict) -> None:
         search_box.SendKeys("{ENTER}")
         time.sleep(5)
     except Exception as e:
-        print(f"Error while looking up contractor ID in EDI Portal: {e}")
+        logger.error(f"Error while looking up contractor ID in EDI Portal: {e}")
         raise
 
 
@@ -415,22 +422,22 @@ def edi_portal_choose_receiver(extern_clinic_data: dict) -> None:
         grid_pattern = table_dentists.GetPattern(auto.PatternId.GridPattern)
         row_count = grid_pattern.RowCount
 
-        print(
-            f"[DEBUG] clinic_phone_number='{clinic_phone_number}', row_count={row_count}"
+        logger.debug(
+            f"clinic_phone_number='{clinic_phone_number}', row_count={row_count}"
         )
 
         if row_count > 0:
             for row in range(row_count):
                 phone_number = grid_pattern.GetItem(row, 5).Name
-                print(f"[DEBUG] row={row}, col5='{phone_number}'")
+                logger.debug(f"row={row}, col5='{phone_number}'")
                 if phone_number == clinic_phone_number:
                     grid_pattern.GetItem(row, 0).Click(simulateMove=False, waitTime=0)
-                    print(f"[DEBUG] Clicked row {row}")
+                    logger.debug(f"Clicked row {row}")
                     break
             else:
-                print("[DEBUG] No matching phone number found — checkbox not clicked")
+                logger.warning("No matching phone number found — checkbox not clicked")
     except Exception as e:
-        print(f"Error while choosing receiver in EDI Portal: {e}")
+        logger.error(f"Error while choosing receiver in EDI Portal: {e}")
         raise
 
 
@@ -493,7 +500,7 @@ def edi_portal_add_content(
         body_field_value_pattern.SetValue(body_modified)
 
     except Exception as e:
-        print(f"Error while adding content in EDI Portal: {e}")
+        logger.error(f"Error while adding content in EDI Portal: {e}")
         raise
 
 
@@ -538,14 +545,16 @@ def edi_portal_upload_files(path_to_files: str) -> None:
             if upload_progress:
                 time.sleep(5)
                 timeout -= 5
-                print(f"{timeout=}")
-                print("Waiting for upload to finish...")
+                logger.debug(f"{timeout=}")
+                logger.info("Waiting for upload to finish...")
             else:
                 element_gone = True
-                print("Upload finished.")
+                logger.info("Upload finished.")
         except TimeoutError:
             element_gone = True
-            print("Upload progress element not found, assuming upload finished.")
+            logger.warning(
+                "Upload progress element not found, assuming upload finished."
+            )
 
 
 def edi_portal_choose_priority(priority: str = "Rutine") -> None:
@@ -563,7 +572,7 @@ def edi_portal_choose_priority(priority: str = "Rutine") -> None:
         )
         priority_field.Click(simulateMove=False, waitTime=0)
     except Exception as e:
-        print(f"Error while choosing priority in EDI Portal: {e}")
+        logger.error(f"Error while choosing priority in EDI Portal: {e}")
         raise
 
 
@@ -611,9 +620,9 @@ def edi_portal_send_message(
         ):
             _click_send_message_button_control()
 
-        print("Message sent successfully.")
+        logger.info("Message sent successfully.")
     except Exception as e:
-        print(f"Error while sending message in EDI Portal: {e}")
+        logger.error(f"Error while sending message in EDI Portal: {e}")
         raise
 
 
@@ -702,9 +711,9 @@ def _wait_for_receipt_download(timeout: int = 60) -> Path:
     while time.time() - start_time < timeout:
         receipt = next(download_path.glob("Meddelelse*.pdf"), None)
         if receipt is not None:
-            print(f"Receipt downloaded: {receipt}")
+            logger.info(f"Receipt downloaded: {receipt}")
             return receipt
-        print("Waiting for receipt to download...")
+        logger.info("Waiting for receipt to download...")
         time.sleep(1)
 
     raise FileNotFoundError(
@@ -735,10 +744,10 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
         latest_matching_row = _find_latest_matching_row(grid_pattern, subject)
 
         if latest_matching_row is None:
-            print("Message not sent.")
+            logger.warning("Message not sent.")
             raise RuntimeError("Message not sent.")
 
-        print(f"Using latest matching row {latest_matching_row}")
+        logger.info(f"Using latest matching row {latest_matching_row}")
 
         # Get the row's Y coordinate from the grid cell (any column works for Y)
         row_cell = grid_pattern.GetItem(latest_matching_row, 0)
@@ -748,8 +757,8 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
 
         # Step 1: hover over the row center to ensure the ... button is rendered
         row_center_x = (table_rect.left + table_rect.right) // 2
-        print(
-            f"[DEBUG] hovering row center at ({row_center_x}, {row_y}) to trigger ... button"
+        logger.debug(
+            f"hovering row center at ({row_center_x}, {row_y}) to trigger ... button"
         )
         auto.MoveTo(row_center_x, row_y, moveSpeed=0.5, waitTime=0)
         time.sleep(0.5)
@@ -767,28 +776,28 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
             return None
 
         table_children = table_post_messages.GetChildren()
-        print(f"[DEBUG] table has {len(table_children)} children")
+        logger.debug(f"table has {len(table_children)} children")
         # children[0] = header row, data rows start at [1]
         target_row_ctrl = (
             table_children[latest_matching_row]
             if latest_matching_row < len(table_children)
             else None
         )
-        print(f"[DEBUG] target_row_ctrl={target_row_ctrl}")
+        logger.debug(f"target_row_ctrl={target_row_ctrl}")
 
         dots_button = _find_first_button(target_row_ctrl) if target_row_ctrl else None
-        print(f"[DEBUG] dots_button via tree={dots_button}")
+        logger.debug(f"dots_button via tree={dots_button}")
 
         if dots_button:
             dots_pos = dots_button.GetClickablePoint()
-            print(f"[DEBUG] moving to ... button at {dots_pos}")
+            logger.debug(f"moving to ... button at {dots_pos}")
             auto.MoveTo(dots_pos[0], dots_pos[1], moveSpeed=0.5, waitTime=0)
         else:
             # Fallback: midpoint between cell right and table right
             fallback_x = (row_rect.right + table_rect.right) // 2
             dots_pos = (fallback_x, row_y)
-            print(
-                f"[DEBUG] button not found in tree, fallback hover at ({fallback_x}, {row_y})"
+            logger.debug(
+                f"button not found in tree, fallback hover at ({fallback_x}, {row_y})"
             )
             auto.MoveTo(fallback_x, row_y, moveSpeed=0.5, waitTime=0)
         time.sleep(0.5)
@@ -807,7 +816,7 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
                     ctrl.ControlType == auto.ControlType.HyperlinkControl
                     and (ctrl.Name or "").strip() == "Gem"
                 ):
-                    print(f"[DEBUG] found Gem hyperlink: rect={ctrl.BoundingRectangle}")
+                    logger.debug(f"found Gem hyperlink: rect={ctrl.BoundingRectangle}")
                     return ctrl
             except Exception:
                 pass
@@ -850,41 +859,41 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
         # APPROACH 1: check the ... button's parent/ancestor tree for a ListControl sibling.
         # Accessibility Insights showed the dropdown as: group > [button "", list ""].
         # We walk up a few ancestor levels and print every child for debug.
-        print(
-            "[DEBUG] Approach 1: inspecting button ancestor tree for ListControl sibling"
+        logger.debug(
+            "Approach 1: inspecting button ancestor tree for ListControl sibling"
         )
         gem_item_rect = None
         gem_list_item = None
         ancestor = dots_button.GetParentControl()
         for level in range(4):
             if ancestor is None:
-                print(f"[DEBUG]   level {level}: ancestor is None, stopping")
+                logger.debug(f"  level {level}: ancestor is None, stopping")
                 break
             try:
                 children = ancestor.GetChildren()
             except Exception as exc:
-                print(f"[DEBUG]   level {level}: GetChildren failed: {exc}")
+                logger.debug(f"  level {level}: GetChildren failed: {exc}")
                 break
-            print(
-                f"[DEBUG]   level {level}: ancestor type={ancestor.ControlType}, "
+            logger.debug(
+                f"  level {level}: ancestor type={ancestor.ControlType}, "
                 f"rect={ancestor.BoundingRectangle}, children={len(children)}"
             )
             for child in children:
-                print(
-                    f"[DEBUG]     child type={child.ControlType}, "
+                logger.debug(
+                    f"    child type={child.ControlType}, "
                     f"name={repr(child.Name)}, rect={child.BoundingRectangle}"
                 )
                 if child.ControlType == auto.ControlType.ListControl:
-                    print(f"[DEBUG]     ^ ListControl found at level {level}")
+                    logger.debug(f"    ^ ListControl found at level {level}")
                     for item in child.GetChildren():
                         item_name = (item.Name or "").strip()
-                        print(
-                            f"[DEBUG]       list item: {repr(item_name)}, rect={item.BoundingRectangle}"
+                        logger.debug(
+                            f"      list item: {repr(item_name)}, rect={item.BoundingRectangle}"
                         )
                         if "Gem" in item_name and "PDF" not in item_name:
                             gem_item_rect = item.BoundingRectangle
                             gem_list_item = item
-                            print("[DEBUG]       ^ matched 'Gem' item")
+                            logger.debug("      ^ matched 'Gem' item")
                     break
             if gem_item_rect:
                 break
@@ -896,8 +905,8 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
                 return None
             try:
                 if (ctrl.Name or "").strip() == name:
-                    print(
-                        f"[DEBUG]   found {repr(name)}: type={ctrl.ControlType}, "
+                    logger.debug(
+                        f"  found {repr(name)}: type={ctrl.ControlType}, "
                         f"rect={ctrl.BoundingRectangle}"
                     )
                     return ctrl
@@ -913,12 +922,12 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
             """Search tree for 'Gem som PDF' and click it. Returns True on success."""
             ctrl = _find_control_by_name(root_web_area, "Gem som PDF")
             if ctrl:
-                print(
-                    f"[DEBUG] {label}: clicking 'Gem som PDF' rect={ctrl.BoundingRectangle}"
+                logger.debug(
+                    f"{label}: clicking 'Gem som PDF' rect={ctrl.BoundingRectangle}"
                 )
                 ctrl.Click(simulateMove=False, waitTime=0)
                 return True
-            print(f"[DEBUG] {label}: 'Gem som PDF' not in tree")
+            logger.debug(f"{label}: 'Gem som PDF' not in tree")
             return False
 
         # APPROACH 1: sibling ListControl found — use the saved gem_list_item reference
@@ -928,7 +937,7 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
             # 1a — hover the left text area of the item and wait for a possible submenu
             text_x = gem_item_rect.left + 20
             text_y = (gem_item_rect.top + gem_item_rect.bottom) // 2
-            print(f"[DEBUG] Approach 1a: moving to Gem text area ({text_x}, {text_y})")
+            logger.debug(f"Approach 1a: moving to Gem text area ({text_x}, {text_y})")
             auto.MoveTo(text_x, text_y, moveSpeed=0.3, waitTime=0)
             time.sleep(1.0)
             if _click_gem_som_pdf("Approach 1a — hover"):
@@ -938,25 +947,25 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
             gem_link_now = _find_gem_hyperlink(root_web_area)
             if gem_link_now:
                 pos = gem_link_now.GetClickablePoint()
-                print(f"[DEBUG] Approach 1b: 'Gem' hyperlink appeared, moving to {pos}")
+                logger.debug(f"Approach 1b: 'Gem' hyperlink appeared, moving to {pos}")
                 auto.MoveTo(pos[0], pos[1], moveSpeed=0.3, waitTime=0)
                 time.sleep(0.5)
                 if _click_gem_som_pdf("Approach 1b — after Gem hyperlink hover"):
                     return _wait_for_receipt_download()
 
             # 1c — invoke the Gem ListItemControl via UIA (no physical mouse movement)
-            print("[DEBUG] Approach 1c: InvokePattern on Gem ListItemControl")
+            logger.debug("Approach 1c: InvokePattern on Gem ListItemControl")
             try:
                 gem_list_item.GetInvokePattern().Invoke()
                 time.sleep(0.5)
                 if _click_gem_som_pdf("Approach 1c — after InvokePattern"):
                     return _wait_for_receipt_download()
             except Exception as exc:
-                print(f"[DEBUG] Approach 1c: InvokePattern raised {exc}")
+                logger.debug(f"Approach 1c: InvokePattern raised {exc}")
 
             # 1d — UIA Click on the Gem ListItemControl (no physical mouse movement)
-            print(
-                "[DEBUG] Approach 1d: Click(simulateMove=False) on Gem ListItemControl"
+            logger.debug(
+                "Approach 1d: Click(simulateMove=False) on Gem ListItemControl"
             )
             try:
                 gem_list_item.Click(simulateMove=False, waitTime=0)
@@ -964,17 +973,17 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
                 if _click_gem_som_pdf("Approach 1d — after ListItem click"):
                     return _wait_for_receipt_download()
             except Exception as exc:
-                print(f"[DEBUG] Approach 1d: Click raised {exc}")
+                logger.debug(f"Approach 1d: Click raised {exc}")
 
-            print(
-                "[DEBUG] Approach 1: all sub-approaches exhausted, falling through to Approach 2"
+            logger.debug(
+                "Approach 1: all sub-approaches exhausted, falling through to Approach 2"
             )
 
         # APPROACH 2: 2D scan — try positions to the left of and around the ... button.
         # Items only appear as hyperlinks in the UIA tree when the mouse physically
         # hovers over the element text.
         gem_link = None
-        print(f"[DEBUG] Approach 2: starting 2D scan. dots_pos={dots_pos}")
+        logger.debug(f"Approach 2: starting 2D scan. dots_pos={dots_pos}")
         y_offsets = []
         for step in range(0, 250, 20):
             y_offsets.append(step)
@@ -989,18 +998,18 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
                 time.sleep(0.1)
                 gem_link = _find_gem_hyperlink(root_web_area)
                 if gem_link:
-                    print(
-                        f"[DEBUG] Approach 2: 'Gem' hyperlink at ({scan_x}, {scan_y}) "
+                    logger.debug(
+                        f"Approach 2: 'Gem' hyperlink at ({scan_x}, {scan_y}) "
                         f"x_offset={x_offset}, y_offset={y_off}"
                     )
                     break
-                print(f"[DEBUG] Approach 2: ({scan_x}, {scan_y}) — no match yet")
+                logger.debug(f"Approach 2: ({scan_x}, {scan_y}) — no match yet")
             if gem_link:
                 break
 
         if gem_link is not None:
             pos = gem_link.GetClickablePoint()
-            print(f"[DEBUG] Approach 2: Gem hyperlink clickable point: {pos}")
+            logger.debug(f"Approach 2: Gem hyperlink clickable point: {pos}")
             auto.MoveTo(pos[0], pos[1], moveSpeed=0.3, waitTime=0)
             time.sleep(0.5)
             if _click_gem_som_pdf("Approach 2 — after Gem hyperlink hover"):
@@ -1011,11 +1020,12 @@ def edi_portal_get_journal_sent_receip(subject: str) -> str:
             return _wait_for_receipt_download()
 
         raise RuntimeError(
-            "Could not find 'Gem som PDF' — see [DEBUG] logs for dropdown structure"
+            "Could not find 'Gem som PDF' — run with DEBUG logging to see the "
+            "dropdown structure"
         )
 
     except Exception as e:
-        print(f"Error while downloading the receipt from EDI Portal: {e}")
+        logger.error(f"Error while downloading the receipt from EDI Portal: {e}")
         raise
 
 
@@ -1066,10 +1076,10 @@ def get_constants(conn_string: str, name: str) -> list:
             ]
         return constant_value
     except pyodbc.Error as e:
-        print(f"Database error: {e}")
+        logger.error(f"Database error: {e}")
         raise
     except Exception as e:
-        print(f"Error retrieving constants: {e}")
+        logger.error(f"Error retrieving constants: {e}")
         raise
 
 
@@ -1100,8 +1110,8 @@ def edi_portal_is_patient_data_sent(subject: str) -> bool:
         except ValueError:
             return None
 
-    print(
-        f"[DEBUG] edi_portal_is_patient_data_sent: checking if already sent for subject='{subject}'"
+    logger.debug(
+        f"edi_portal_is_patient_data_sent: checking if already sent for subject='{subject}'"
     )
     try:
         url_field = wait_for_control(
@@ -1113,8 +1123,8 @@ def edi_portal_is_patient_data_sent(subject: str) -> bool:
         url_field_value_pattern = url_field.GetPattern(auto.PatternId.ValuePattern)
         url_field_value_pattern.SetValue("https://ediportalen.dk/Messages/Sent")
         url_field.SendKeys("{ENTER}")
-        print(
-            "[DEBUG] edi_portal_is_patient_data_sent: navigating to Sent page, sleeping 5s..."
+        logger.debug(
+            "edi_portal_is_patient_data_sent: navigating to Sent page, sleeping 5s..."
         )
         time.sleep(5)
 
@@ -1150,46 +1160,47 @@ def edi_portal_is_patient_data_sent(subject: str) -> bool:
                 message = grid_pattern.GetItem(row, 6).Name or ""
                 date_str = grid_pattern.GetItem(row, 2).Name or ""
 
-                print(f"Row {row}: message='{message}', date='{date_str}'")
+                logger.debug(f"Row {row}: message='{message}', date='{date_str}'")
 
                 # Check if message contains the target text
                 if subject not in message:
                     continue
 
-                # Parse and check if date is older than 1 month
+                # Parse the date and check the message is recent enough
                 parsed_date = _parse_date(date_str)
                 if parsed_date is None:
-                    print(f"Could not parse date: {date_str}")
+                    logger.warning(f"Could not parse date: {date_str}")
                     continue
 
-                # Both conditions must be true: message contains subject AND date is older than 1 month
+                # Both must hold: the message carries the subject, and it
+                # was sent within the last month
                 if parsed_date > one_month_ago:
                     success_message = True
-                    print(
-                        f"Found matching row {row}: message contains '{subject}' and date {parsed_date} is older than 1 month"
+                    logger.info(
+                        f"Found matching row {row}: message contains '{subject}' and was sent {parsed_date}, within the last month"
                     )
                     break
 
-                print(
-                    f"Message contains '{subject}' but date {parsed_date} is not older than 1 month"
+                logger.debug(
+                    f"Message contains '{subject}' but was sent {parsed_date}, more than a month ago"
                 )
 
-        print(
-            f"[DEBUG] edi_portal_is_patient_data_sent: success_message={success_message}"
+        logger.debug(
+            f"edi_portal_is_patient_data_sent: success_message={success_message}"
         )
         if success_message:
-            print(
-                "[DEBUG] edi_portal_is_patient_data_sent: already sent → returning True"
+            logger.debug(
+                "edi_portal_is_patient_data_sent: already sent → returning True"
             )
             return True
 
-        print("[DEBUG] edi_portal_is_patient_data_sent: not sent → returning False")
+        logger.debug("edi_portal_is_patient_data_sent: not sent → returning False")
         return False
     except TimeoutError:
-        print("[DEBUG] edi_portal_is_patient_data_sent: TimeoutError → returning False")
+        logger.debug("edi_portal_is_patient_data_sent: TimeoutError → returning False")
         return False
     except Exception as e:
-        print(f"Error while checking if patient data is sent in EDI Portal: {e}")
+        logger.error(f"Error while checking if patient data is sent in EDI Portal: {e}")
         raise
 
 
@@ -1209,7 +1220,7 @@ def edi_portal_go_to_sent_messages(
         sleep_time (int): Seconds to wait for the sent list to load.
     """
     try:
-        print(f"[DEBUG] go_to_sent_messages: waiting {wait_before}s after the send...")
+        logger.debug(f"go_to_sent_messages: waiting {wait_before}s after the send...")
         time.sleep(wait_before)
 
         url_field = wait_for_control(
@@ -1222,11 +1233,11 @@ def edi_portal_go_to_sent_messages(
         url_field_value_pattern.SetValue("https://ediportalen.dk/Messages/Sent")
         url_field.SendKeys("{ENTER}")
 
-        print(f"[DEBUG] go_to_sent_messages: navigating, sleeping {sleep_time}s...")
+        logger.debug(f"go_to_sent_messages: navigating, sleeping {sleep_time}s...")
         time.sleep(sleep_time)
-        print("[DEBUG] go_to_sent_messages: done.")
+        logger.debug("go_to_sent_messages: done.")
     except Exception as e:
-        print(f"Error while navigating to the sent messages in EDI Portal: {e}")
+        logger.error(f"Error while navigating to the sent messages in EDI Portal: {e}")
         raise
 
 
@@ -1244,9 +1255,9 @@ def edi_portal_go_to_send_journal() -> None:
         url_field_value_pattern = url_field.GetPattern(auto.PatternId.ValuePattern)
         url_field_value_pattern.SetValue("https://ediportalen.dk/Journal/Create")
         url_field.SendKeys("{ENTER}")
-        print("[DEBUG] edi_portal_go_to_send_journal: navigating, sleeping 5s...")
+        logger.debug("edi_portal_go_to_send_journal: navigating, sleeping 5s...")
         time.sleep(5)
-        print("[DEBUG] edi_portal_go_to_send_journal: done.")
+        logger.debug("edi_portal_go_to_send_journal: done.")
     except Exception as e:
-        print(f"Error while navigating to 'Send journal' in EDI Portal: {e}")
+        logger.error(f"Error while navigating to 'Send journal' in EDI Portal: {e}")
         raise
