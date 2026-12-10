@@ -136,7 +136,8 @@ def _process_and_zip_images(
         raise FileNotFoundError(
             f"None of the patient's {len(images_data)} Romexis images could be "
             f"read from {ROMEXIS_ROOT_PATH}: all {len(skipped)} source files "
-            f"were missing or unreadable. First paths tried: {sample}"
+            f"were missing or unreadable. First paths tried, with the "
+            f"reason each one failed: {sample}"
         )
 
     if skipped:

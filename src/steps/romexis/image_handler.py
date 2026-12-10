@@ -9,6 +9,8 @@ from datetime import date
 
 from romexis.helper_functions import add_black_bar_and_text_to_image
 
+from src.core.file_access import describe_file_access
+
 logger = logging.getLogger(__name__)
 
 ROMEXIS_ROOT_PATH = r"\\SRVAPPROMEX04\romexis_images$"
@@ -145,8 +147,9 @@ def process_images_threaded(
             source_path = build_source_path(img["file_path"])
 
             if not os.path.exists(source_path):
-                logger.warning("Skipping missing file: %s", source_path)
-                skipped.append(source_path)
+                reason = describe_file_access(source_path)
+                logger.warning("Skipping unreadable file (%s): %s", reason, source_path)
+                skipped.append(f"{source_path} ({reason})")
                 continue
 
             formatted_date = format_image_date(img.get("image_date"))
