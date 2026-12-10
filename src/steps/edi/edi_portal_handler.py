@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pyodbc
+from mbu_rpa_core.exceptions import BusinessError
 
 from src.helpers.edi_redirects import build_edi_subject
 from src.steps.edi import edi_portal_functions as edifuncs
@@ -48,6 +49,25 @@ class EdiContext:
 
 # A pipeline step is any callable that receives the context and operates on it
 Step = Callable[[EdiContext], bool | None]
+
+
+def _handle_cpr_scan(context: EdiContext) -> None:
+    """Stop the run if the portal's CPR scan flagged an uploaded file.
+
+    The pipeline reads a truthy step return as "this patient is already
+    done, skip ahead to the last three steps", so this returns nothing
+    whatever the scan handler does. It either returns None or raises.
+
+    Args:
+        context: The pipeline context, read for the uploaded paths.
+    """
+    if not context.consent:
+        # Without consent nothing was uploaded, so nothing can be flagged.
+        return
+
+    edifuncs.edi_portal_handle_cpr_scan_popup(
+        path_to_files=context.path_to_files_for_upload
+    )
 
 
 def edi_portal_handler(context: EdiContext) -> str | None:
@@ -157,6 +177,11 @@ def edi_portal_handler(context: EdiContext) -> str | None:
             else None
         ),
         lambda _: edifuncs.edi_portal_click_next_button(sleep_time=2),
+        # The CPR scan warning only appears once Naeste has been pressed,
+        # and it blocks the wizard until the flagged file is dealt with.
+        # The robot deals with it by stopping: this raises a BusinessError
+        # and nothing below runs. Does nothing when no file was flagged.
+        _handle_cpr_scan,
         # Priority & send
         # lambda ctxt: edifuncs.edi_portal_choose_priority(),
         lambda _: edifuncs.edi_portal_click_next_button(sleep_time=10),
@@ -194,6 +219,7 @@ def edi_portal_handler(context: EdiContext) -> str | None:
         "click_next (page 3→4)",
         "upload_files",
         "click_next (page 4→5)",
+        "handle_cpr_scan",
         "click_next (page 5→send)",
         "sleep_60",
         "send_message",
@@ -220,6 +246,10 @@ def edi_portal_handler(context: EdiContext) -> str | None:
                 skip_steps = True
             else:
                 logger.info("[EDI] %s done.", name)
+        except BusinessError:
+            # A broken business rule is for a human to resolve, not a
+            # failure of the step. Wrapping it would lose that.
+            raise
         except Exception as e:
             logger.error("[EDI] Step %d (%s) failed: %s", i + 1, name, e)
             raise RuntimeError(f"EDI step '{name}' failed: {e}") from e
@@ -228,6 +258,8 @@ def edi_portal_handler(context: EdiContext) -> str | None:
     for step in pipeline[-3:]:
         try:
             step(context)
+        except BusinessError:
+            raise
         except Exception as e:
             logger.error(
                 "Step %s failed: %s",
